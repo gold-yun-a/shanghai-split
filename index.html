@@ -15,7 +15,7 @@ nav button.on{color:var(--fg);border-bottom-color:var(--acc);font-weight:700}
 main{padding:16px;max-width:560px;margin:0 auto}
 section{display:none}section.on{display:block}
 label{display:block;font-size:13px;color:var(--mut);margin:14px 0 4px}
-input[type=text],input[type=number],input[type=date]{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
+select,input[type=text],input[type=number],input[type=date]{width:100%;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
 .chips{display:flex;gap:8px;flex-wrap:wrap}
 .chip{padding:9px 14px;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--fg);font:inherit;font-size:15px}
 .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -27,7 +27,7 @@ th:first-child,td:first-child{text-align:left}
 h2{font-size:16px;margin:18px 0 4px}
 .item{padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
 .item small{color:var(--mut);display:block}
-.item button{float:right;border:0;background:none;color:var(--mut);font-size:13px}
+.item button{float:right;border:0;background:none;color:var(--mut);font-size:14px;padding:4px 8px}
 #msg{margin-top:12px;font-size:14px;min-height:20px}
 .note{font-size:13px;color:var(--mut)}
 </style>
@@ -47,9 +47,10 @@ h2{font-size:16px;margin:18px 0 4px}
   <label>메모 (선택)</label><input type="text" id="note">
   <div class="chips" style="margin-top:14px"><button class="chip" id="settled">여행 중 정산 완료</button></div>
   <button class="go" id="save">저장</button>
+  <button class="chip" id="cancel" style="display:none;width:100%;margin-top:10px">수정 취소</button>
   <div id="msg"></div>
 </section>
-<section id="s1"><div id="list"></div></section>
+<section id="s1"><label>날짜 필터</label><select id="fdate"><option value="">전체 날짜</option></select><div id="list"></div></section>
 <section id="s2"><div id="yuan"></div></section>
 <section id="s3"><div id="won"></div></section>
 </main>
@@ -58,7 +59,15 @@ h2{font-size:16px;margin:18px 0 4px}
 const API = 'https://script.google.com/macros/s/AKfycbzESYES7r_7b7a9r3KJBOM_eQBtvHVw_w36gcGjGcUx5oEJR4ncUPjG7jzaYTucmg/exec';
 const NAMES = ['윤아','소람','민지','동경'];
 const TABS = ['입력','내역','위안 정산','원화 정산'];
-const st = { cur:'위안', payer:'', mem:{}, settled:false };
+const st = { cur:'위안', payer:'', mem:{}, settled:false, edit:null };
+let DATA = [];
+const CAN_EDIT = false; // 서버 코드(v2)를 배포하면 true로
+function norm(o){
+  if(!o.v) return o;
+  const v=o.v, m=/^(\d+)\/(\d+)/.exec(v[0]||'');
+  const date=m?('2026-'+String(m[1]).padStart(2,'0')+'-'+String(m[2]).padStart(2,'0')):String(v[0]);
+  return {row:o.row,date:date,title:v[1],cur:v[2],amount:v[3],payer:v[4],mem:[v[5]==='TRUE',v[6]==='TRUE',v[7]==='TRUE',v[8]==='TRUE'],rate:v[9],settled:v[10]==='TRUE',note:v[11],check:v[17]};
+}
 NAMES.forEach(n => st.mem[n] = true);
 const $ = id => document.getElementById(id);
 
@@ -84,24 +93,42 @@ function render(){
 $('settled').onclick=()=>{st.settled=!st.settled;render();};
 const t=new Date(); $('date').value=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0');
 render();
+show(0);
 
 function msg(s,err){ const m=$('msg'); m.textContent=s; m.style.color=err?'#d00':'inherit'; }
+function resetForm(){
+  $('title').value='';$('amount').value='';$('rate').value='';$('note').value='';
+  st.settled=false; st.edit=null; NAMES.forEach(n=>st.mem[n]=true);
+  $('save').textContent='저장'; $('cancel').style.display='none'; render();
+}
+$('cancel').onclick=()=>{ resetForm(); msg(''); };
 $('save').onclick=async()=>{
   if(API.startsWith('PASTE')) return msg('코드의 API 주소가 아직 비어 있어요',1);
   if(!$('title').value.trim()||!$('amount').value||!st.payer) return msg('항목, 금액, 낸 사람을 채워 주세요',1);
   if(!NAMES.some(n=>st.mem[n])) return msg('같이 쓴 사람을 한 명 이상 골라 주세요',1);
   $('save').disabled=true; msg('저장 중...');
+  const editing = st.edit;
   try{
-    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({
+    const body={action:editing?'update':'add',row:editing,
       date:$('date').value,title:$('title').value.trim(),currency:st.cur,amount:$('amount').value,payer:st.payer,
-      members:st.mem,rate:st.cur==='원'?'':$('rate').value,note:$('note').value,settled:st.settled})});
+      members:st.mem,rate:st.cur==='원'?'':$('rate').value,note:$('note').value,settled:st.settled};
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
     const j=await r.json();
     if(!j.ok) throw new Error(j.error);
-    msg('저장했어요 ('+j.row+'행)');
-    $('title').value='';$('amount').value='';$('rate').value='';$('note').value='';st.settled=false;render();
+    resetForm();
+    if(editing){ msg(''); show(1); } else msg('저장했어요 ('+j.row+'행)');
   }catch(e){ msg('저장 실패: '+e.message,1); }
   $('save').disabled=false;
 };
+
+function startEdit(o){
+  st.cur=o.cur==='원'?'원':'위안'; st.payer=o.payer; st.settled=o.settled; st.edit=o.row;
+  NAMES.forEach((n,i)=>st.mem[n]=!!o.mem[i]);
+  $('date').value=o.date; $('title').value=o.title; $('amount').value=o.amount;
+  $('rate').value=(o.rate===''||o.rate==null)?'':o.rate; $('note').value=o.note||'';
+  $('save').textContent='수정 저장'; $('cancel').style.display='block';
+  show(0); render(); msg(o.row+'행을 수정 중이에요'); window.scrollTo(0,0);
+}
 
 function table(rows, head){
   const tb=el('table'); const h=el('tr'); head.forEach(x=>h.appendChild(el('th',x))); tb.appendChild(h);
@@ -122,21 +149,33 @@ function fill(box, title, unit, rows, mx, extra){
   if(!t.length) box.appendChild(el('p','보낼 돈이 없어요',null)); else t.forEach(x=>box.appendChild(el('div',x,'item')));
   if(extra) box.appendChild(el('p',extra,'note'));
 }
+function fmtD(s){ const p=String(s).split('-'); return p.length===3?Number(p[1])+'/'+Number(p[2]):s; }
+function renderList(){
+  const f=$('fdate').value; const box=$('list'); box.textContent='';
+  const rows=DATA.filter(o=>!f||o.date===f);
+  if(!rows.length){ box.appendChild(el('p','내역이 없어요')); return; }
+  rows.forEach(o=>{
+    const d=el('div',null,'item');
+    const del=el('button','삭제'); del.onclick=async()=>{ if(!confirm('삭제할까요?'))return;
+      await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'delete',row:o.row})}); load(); };
+    const ed=el('button','수정'); ed.onclick=()=>startEdit(o);
+    d.appendChild(del); if(CAN_EDIT) d.appendChild(ed);
+    d.appendChild(el('div',o.title+'  '+o.amount+' '+o.cur));
+    d.appendChild(el('small',fmtD(o.date)+' · '+o.payer+' 결제 · '+NAMES.filter((n,i)=>o.mem[i]).join(', ')+(o.settled?' · 정산 완료':'')+(o.check?' · '+o.check:'')));
+    box.appendChild(d);
+  });
+}
+$('fdate').onchange=renderList;
 async function load(){
   if(API.startsWith('PASTE')) return;
   try{
     const j=await (await fetch(API)).json();
-    $('list').textContent='';
-    if(!j.expenses.length) $('list').appendChild(el('p','아직 내역이 없어요'));
-    j.expenses.slice().reverse().forEach(o=>{
-      const v=o.v; const d=el('div',null,'item');
-      const b=el('button','삭제'); b.onclick=async()=>{ if(!confirm('삭제할까요?'))return;
-        await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'delete',row:o.row})}); load(); };
-      d.appendChild(b);
-      d.appendChild(el('div',v[1]+'  '+v[3]+' '+v[2]));
-      d.appendChild(el('small',v[0]+' · '+v[4]+' 결제 · '+NAMES.filter((n,i)=>v[5+i]==='TRUE').join(', ')+(v[10]==='TRUE'?' · 정산 완료':'')+(v[17]?' · '+v[17]:'')));
-      $('list').appendChild(d);
-    });
+    DATA=j.expenses.map(norm).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:a.row-b.row);
+    const sel=$('fdate'); const cur=sel.value; sel.textContent='';
+    const all=el('option','전체 날짜'); all.value=''; sel.appendChild(all);
+    [...new Set(DATA.map(o=>o.date))].forEach(dt=>{ const op=el('option',fmtD(dt)); op.value=dt; sel.appendChild(op); });
+    sel.value=[...sel.options].some(op=>op.value===cur)?cur:'';
+    renderList();
     fill($('yuan'),'위안 정산 (환율 없이)','위안',j.yuan.slice(0,4),j.yuanMx,'정산 완료로 체크한 항목은 빠져요.');
     fill($('won'),'원화 정산 (환율 적용, 정산 안 한 항목만)','원',j.won.slice(0,4),j.wonMx,'환율이 없어 빠진 항목: '+j.wonMissing+'건');
   }catch(e){ $('list').textContent='불러오기 실패: '+e.message; }
