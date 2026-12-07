@@ -68,7 +68,8 @@ function norm(o){
   const date=m?('2026-'+String(m[1]).padStart(2,'0')+'-'+String(m[2]).padStart(2,'0')):String(v[0]);
   return {row:o.row,date:date,title:v[1],cur:v[2],amount:v[3],payer:v[4],mem:[v[5]==='TRUE',v[6]==='TRUE',v[7]==='TRUE',v[8]==='TRUE'],rate:v[9],settled:v[10]==='TRUE',note:v[11],check:v[17]};
 }
-NAMES.forEach(n => st.mem[n] = true);
+const DEFAULT_MEM = ['윤아','민지'];
+NAMES.forEach(n => st.mem[n] = DEFAULT_MEM.indexOf(n)>=0);
 const $ = id => document.getElementById(id);
 
 function el(tag, text, cls){ const e=document.createElement(tag); if(text!=null) e.textContent=text; if(cls) e.className=cls; return e; }
@@ -98,7 +99,7 @@ show(0);
 function msg(s,err){ const m=$('msg'); m.textContent=s; m.style.color=err?'#d00':'inherit'; }
 function resetForm(){
   $('title').value='';$('amount').value='';$('rate').value='';$('note').value='';
-  st.settled=false; st.edit=null; NAMES.forEach(n=>st.mem[n]=true);
+  st.settled=false; st.edit=null; NAMES.forEach(n=>st.mem[n]=DEFAULT_MEM.indexOf(n)>=0);
   $('save').textContent='저장'; $('cancel').style.display='none'; render();
 }
 $('cancel').onclick=()=>{ resetForm(); msg(''); };
