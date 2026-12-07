@@ -43,7 +43,7 @@ h2{font-size:16px;margin:18px 0 4px}
   <label>금액</label><input type="number" id="amount" inputmode="decimal">
   <label>낸 사람</label><div class="chips" id="payer"></div>
   <label>같이 쓴 사람</label><div class="chips" id="mem"></div>
-  <label>환율 (선택, 비우면 그날 환율)</label><input type="number" id="rate" inputmode="decimal" placeholder="원/위안">
+  <label>환율 (선택, 비우면 그날 환율)</label><input type="number" id="rate" inputmode="decimal" placeholder="원/엔">
   <label>메모 (선택)</label><input type="text" id="note">
   <div class="chips" style="margin-top:14px"><button class="chip" id="settled">여행 중 정산 완료</button></div>
   <button class="go" id="save">저장</button>
@@ -82,7 +82,7 @@ function show(i){
 }
 function chips(box, items, isOn, toggle){
   box.textContent='';
-  items.forEach(n=>{ const b=el('button',n,'chip'+(isOn(n)?' on':'')); b.type='button'; b.onclick=()=>{toggle(n);render();}; box.appendChild(b); });
+  items.forEach(n=>{ const b=el('button',(n==='위안'?'엔':n),'chip'+(isOn(n)?' on':'')); b.type='button'; b.onclick=()=>{toggle(n);render();}; box.appendChild(b); });
 }
 function render(){
   chips($('cur'),['위안','원'],n=>st.cur===n,n=>{st.cur=n; if(n==='원')$('rate').value='';});
